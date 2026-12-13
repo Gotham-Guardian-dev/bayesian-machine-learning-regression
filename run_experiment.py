@@ -1,4 +1,12 @@
-"""Compare OLS vs Bayesian linear regression as training data grows.
+"""Compare OLS, ridge and Bayesian linear regression as training data grows.
+
+The headline Bayesian model estimates alpha and beta from the training
+data by evidence maximization; it is never told the true noise level.
+Fixed-hyperparameter variants (alpha=0.01 and alpha=0.0001, beta=25)
+are comparison columns for the coverage/prior-sensitivity analysis.
+Mean AND median RMSE are reported: the mean is inflated by rare
+catastrophic OLS fits at small n. Ridge with lambda=alpha/beta equals
+the Bayesian posterior mean exactly; Bayes adds the distribution.
 
 For each training-set size we report, on a large held-out test set:
   * RMSE of both models (point-prediction quality)
@@ -24,6 +32,7 @@ import numpy as np
 from src.bayesian_linear_regression import (
     BayesianLinearRegression,
     OrdinaryLeastSquares,
+    RidgeRegression,
     polynomial_features,
 )
 from src.data import NOISE_STD, make_data, true_function
@@ -39,7 +48,7 @@ def rmse(pred: np.ndarray, y: np.ndarray) -> float:
 
 def plot_predictive(n: int, seed: int = 7) -> None:
     x_train, y_train = make_data(n, seed=seed)
-    model = BayesianLinearRegression(degree=DEGREE, beta=1 / NOISE_STD**2).fit(x_train, y_train)
+    model = BayesianLinearRegression(degree=DEGREE, estimate_hyperparameters=True).fit(x_train, y_train)
     grid = np.linspace(-0.2, 1.2, 300)
     mean, lower, upper = model.predict_interval(grid, level=0.95)
     plt.figure(figsize=(7, 4.5))
@@ -59,7 +68,7 @@ def plot_predictive(n: int, seed: int = 7) -> None:
 def plot_posterior_samples(n: int = 10, seed: int = 7) -> None:
     rng = np.random.default_rng(0)
     x_train, y_train = make_data(n, seed=seed)
-    model = BayesianLinearRegression(degree=DEGREE, beta=1 / NOISE_STD**2).fit(x_train, y_train)
+    model = BayesianLinearRegression(degree=DEGREE, estimate_hyperparameters=True).fit(x_train, y_train)
     grid = np.linspace(0, 1, 200)
     phi = polynomial_features(grid, DEGREE)
     plt.figure(figsize=(7, 4.5))
@@ -85,17 +94,32 @@ def main() -> None:
         stats = []
         for seed in range(20):
             x_train, y_train = make_data(n, seed=1000 + seed)
-            bayes = BayesianLinearRegression(degree=DEGREE, beta=1 / NOISE_STD**2).fit(x_train, y_train)
+            bayes = BayesianLinearRegression(degree=DEGREE, estimate_hyperparameters=True).fit(x_train, y_train)
+            fixed = BayesianLinearRegression(degree=DEGREE, alpha=0.01, beta=1 / NOISE_STD**2).fit(x_train, y_train)
+            weak = BayesianLinearRegression(degree=DEGREE, alpha=0.0001, beta=1 / NOISE_STD**2).fit(x_train, y_train)
             ols = OrdinaryLeastSquares(degree=DEGREE).fit(x_train, y_train)
+            ridge = RidgeRegression(degree=DEGREE, lambda_=0.01 * NOISE_STD**2).fit(x_train, y_train)
             mean, lower, upper = bayes.predict_interval(x_test, level=0.95)
+            _, lo_f, up_f = fixed.predict_interval(x_test, level=0.95)
+            _, lo_w, up_w = weak.predict_interval(x_test, level=0.95)
             stats.append({
                 "ols_rmse": rmse(ols.predict(x_test), y_test),
+                "ridge_rmse": rmse(ridge.predict(x_test), y_test),
                 "bayes_rmse": rmse(mean, y_test),
+                "estimated_sigma": 1 / np.sqrt(bayes.beta),
+                "estimated_alpha": bayes.alpha,
                 "coverage_95": float(np.mean((y_test >= lower) & (y_test <= upper))),
+                "coverage_95_fixed_alpha_0.01": float(np.mean((y_test >= lo_f) & (y_test <= up_f))),
+                "coverage_95_fixed_alpha_0.0001": float(np.mean((y_test >= lo_w) & (y_test <= up_w))),
                 "mean_interval_width": float(np.mean(upper - lower)),
                 "log_predictive_density": bayes.log_predictive_density(x_test, y_test),
             })
-        row = {"n_train": n, **{k: round(float(np.mean([s[k] for s in stats])), 4) for k in stats[0]}}
+        row = {"n_train": n, "true_sigma": NOISE_STD,
+               "ols_rmse_worst": round(float(np.max([s["ols_rmse"] for s in stats])), 4)}
+        for k in stats[0]:
+            vals = [s[k] for s in stats]
+            row[f"{k}_mean"] = round(float(np.mean(vals)), 4)
+            row[f"{k}_median"] = round(float(np.median(vals)), 4)
         rows.append(row)
         print(row)
 
