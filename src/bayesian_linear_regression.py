@@ -50,8 +50,8 @@ class BayesianLinearRegression:
         self.beta = beta
         # When True, alpha and beta are estimated from the training data by
         # evidence maximization in fit() instead of using the values above
-        # (which then only serve as starting points). This is the honest
-        # setting: in real problems nobody hands you the true noise level.
+        # (which then only serve as starting points), matching real
+        # problems where the true noise level is unknown.
         self.estimate_hyperparameters = estimate_hyperparameters
         self.posterior_mean: np.ndarray | None = None
         self.posterior_cov: np.ndarray | None = None
@@ -88,7 +88,7 @@ class BayesianLinearRegression:
         return mean, mean - z * std, mean + z * std
 
     def log_predictive_density(self, x: np.ndarray, y: np.ndarray) -> float:
-        """Mean log p(y | x, data) — rewards accuracy *and* honest uncertainty."""
+        """Mean log p(y | x, data) — rewards accuracy *and* calibrated uncertainty."""
         mean, std = self.predict_distribution(x)
         return float(stats.norm.logpdf(y, loc=mean, scale=std).mean())
 
@@ -121,8 +121,8 @@ def log_marginal_likelihood(phi: np.ndarray, y: np.ndarray, alpha: float, beta: 
     """Log evidence log p(y | alpha, beta) (Bishop eq. 3.86).
 
     The evidence is what lets us *estimate* the prior precision alpha and
-    noise precision beta from data instead of being handed the true noise
-    level: hyperparameters that make the observed y most probable win.
+    noise precision beta from data: hyperparameters that make the
+    observed y most probable win.
     """
     n, d = phi.shape
     precision = alpha * np.eye(d) + beta * phi.T @ phi

@@ -1,18 +1,20 @@
 """Compare OLS, ridge and Bayesian linear regression as training data grows.
 
 The headline Bayesian model estimates alpha and beta from the training
-data by evidence maximization; it is never told the true noise level.
-Fixed-hyperparameter variants (alpha=0.01 and alpha=0.0001, beta=25)
-are comparison columns for the coverage/prior-sensitivity analysis.
-Mean AND median RMSE are reported: the mean is inflated by rare
-catastrophic OLS fits at small n. Ridge with lambda=alpha/beta equals
-the Bayesian posterior mean exactly; Bayes adds the distribution.
+data by evidence maximization. Fixed-hyperparameter variants
+(alpha=0.01 and alpha=0.0001, beta=25) are comparison columns for the
+coverage/prior-sensitivity analysis. Mean AND median RMSE are reported:
+the mean is inflated by rare catastrophic OLS fits at small n. The ridge
+column uses a fixed lambda = 0.0004 derived from the true noise level
+(alpha=0.01, beta=25); ridge equals the Bayesian posterior mean exactly
+only when lambda matches that model's alpha/beta. Bayes adds the
+predictive distribution.
 
 For each training-set size we report, on a large held-out test set:
   * RMSE of both models (point-prediction quality)
   * Bayesian 95% credible-interval coverage (should be close to 0.95)
   * mean interval width (how much uncertainty remains)
-  * mean log predictive density (accuracy + honest uncertainty, one number)
+  * mean log predictive density (accuracy + calibrated uncertainty)
 
 Plots show the predictive distribution tightening as data arrives, and
 posterior weight samples ("plausible functions") at small n.
@@ -98,13 +100,16 @@ def main() -> None:
             fixed = BayesianLinearRegression(degree=DEGREE, alpha=0.01, beta=1 / NOISE_STD**2).fit(x_train, y_train)
             weak = BayesianLinearRegression(degree=DEGREE, alpha=0.0001, beta=1 / NOISE_STD**2).fit(x_train, y_train)
             ols = OrdinaryLeastSquares(degree=DEGREE).fit(x_train, y_train)
+            # Fixed lambda from the TRUE noise level: lambda = alpha/beta with
+            # alpha=0.01, beta=1/sigma^2. Labelled as such in the results;
+            # it differs from the estimated-hyperparameter Bayesian column.
             ridge = RidgeRegression(degree=DEGREE, lambda_=0.01 * NOISE_STD**2).fit(x_train, y_train)
             mean, lower, upper = bayes.predict_interval(x_test, level=0.95)
             _, lo_f, up_f = fixed.predict_interval(x_test, level=0.95)
             _, lo_w, up_w = weak.predict_interval(x_test, level=0.95)
             stats.append({
                 "ols_rmse": rmse(ols.predict(x_test), y_test),
-                "ridge_rmse": rmse(ridge.predict(x_test), y_test),
+                "ridge_fixed_lambda_rmse": rmse(ridge.predict(x_test), y_test),
                 "bayes_rmse": rmse(mean, y_test),
                 "estimated_sigma": 1 / np.sqrt(bayes.beta),
                 "estimated_alpha": bayes.alpha,
