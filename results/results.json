@@ -1,0 +1,42 @@
+[
+  {
+    "n_train": 5,
+    "ols_rmse": 104.443,
+    "bayes_rmse": 1.2088,
+    "coverage_95": 0.8767,
+    "mean_interval_width": 2.3073,
+    "log_predictive_density": -0.7907
+  },
+  {
+    "n_train": 10,
+    "ols_rmse": 2.1053,
+    "bayes_rmse": 0.4159,
+    "coverage_95": 0.9053,
+    "mean_interval_width": 1.1813,
+    "log_predictive_density": -0.2835
+  },
+  {
+    "n_train": 20,
+    "ols_rmse": 0.2985,
+    "bayes_rmse": 0.2678,
+    "coverage_95": 0.9155,
+    "mean_interval_width": 0.8862,
+    "log_predictive_density": -0.0583
+  },
+  {
+    "n_train": 50,
+    "ols_rmse": 0.2161,
+    "bayes_rmse": 0.2218,
+    "coverage_95": 0.9349,
+    "mean_interval_width": 0.8223,
+    "log_predictive_density": 0.0884
+  },
+  {
+    "n_train": 200,
+    "ols_rmse": 0.2023,
+    "bayes_rmse": 0.2079,
+    "coverage_95": 0.9418,
+    "mean_interval_width": 0.7937,
+    "log_predictive_density": 0.1516
+  }
+]
