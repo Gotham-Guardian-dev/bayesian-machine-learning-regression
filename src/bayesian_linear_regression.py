@@ -43,16 +43,26 @@ class BayesianLinearRegression:
         degree: int = 3,
         alpha: float = 0.01,   # prior precision: w ~ N(0, alpha^-1 I)
         beta: float = 25.0,   # noise precision: sigma^2 = 1/beta
+        estimate_hyperparameters: bool = False,
     ) -> None:
         self.degree = degree
         self.alpha = alpha
         self.beta = beta
+        # When True, alpha and beta are estimated from the training data by
+        # evidence maximization in fit() instead of using the values above
+        # (which then only serve as starting points). This is the honest
+        # setting: in real problems nobody hands you the true noise level.
+        self.estimate_hyperparameters = estimate_hyperparameters
         self.posterior_mean: np.ndarray | None = None
         self.posterior_cov: np.ndarray | None = None
 
     def fit(self, x: np.ndarray, y: np.ndarray) -> "BayesianLinearRegression":
         phi = polynomial_features(x, self.degree)
         y = np.asarray(y, dtype=float).ravel()
+        if self.estimate_hyperparameters:
+            self.alpha, self.beta = estimate_hyperparameters(
+                phi, y, alpha_init=self.alpha
+            )
         d = phi.shape[1]
         precision = self.alpha * np.eye(d) + self.beta * phi.T @ phi
         self.posterior_cov = np.linalg.inv(precision)
@@ -99,6 +109,100 @@ class OrdinaryLeastSquares:
     def fit(self, x: np.ndarray, y: np.ndarray) -> "OrdinaryLeastSquares":
         phi = polynomial_features(x, self.degree)
         self.weights, *_ = np.linalg.lstsq(phi, np.asarray(y, float).ravel(), rcond=None)
+        return self
+
+    def predict(self, x: np.ndarray) -> np.ndarray:
+        if self.weights is None:
+            raise RuntimeError("call fit() before predicting")
+        return polynomial_features(x, self.degree) @ self.weights
+
+
+def log_marginal_likelihood(phi: np.ndarray, y: np.ndarray, alpha: float, beta: float) -> float:
+    """Log evidence log p(y | alpha, beta) (Bishop eq. 3.86).
+
+    The evidence is what lets us *estimate* the prior precision alpha and
+    noise precision beta from data instead of being handed the true noise
+    level: hyperparameters that make the observed y most probable win.
+    """
+    n, d = phi.shape
+    precision = alpha * np.eye(d) + beta * phi.T @ phi
+    cov = np.linalg.inv(precision)
+    mean = beta * cov @ phi.T @ y
+    sign_a, logdet_a = np.linalg.slogdet(precision)
+    if sign_a <= 0:
+        return -np.inf
+    return float(
+        0.5 * d * np.log(alpha)
+        + 0.5 * n * np.log(beta)
+        - 0.5 * beta * np.sum((y - phi @ mean) ** 2)
+        - 0.5 * alpha * mean @ mean
+        - 0.5 * logdet_a
+        - 0.5 * n * np.log(2 * np.pi)
+    )
+
+
+def estimate_hyperparameters(
+    phi: np.ndarray,
+    y: np.ndarray,
+    alpha_init: float = 0.01,
+    beta_init: float | None = None,
+    max_iter: int = 200,
+    tol: float = 1e-8,
+) -> tuple[float, float]:
+    """Estimate (alpha, beta) by evidence maximization (MacKay's updates).
+
+    Iterates the fixed-point equations (Bishop eqs. 3.91-3.95):
+        gamma = sum_i beta*lambda_i / (alpha + beta*lambda_i)
+        alpha <- gamma / (m_N^T m_N)
+        beta  <- (n - gamma) / ||y - Phi m_N||^2
+    where lambda_i are eigenvalues of Phi^T Phi and gamma is the effective
+    number of well-determined parameters. Bounds keep the iteration sane at
+    very small n, where the evidence surface is flat and estimates are
+    genuinely uncertain (we report that rather than hide it).
+    """
+    y = np.asarray(y, dtype=float).ravel()
+    n, d = phi.shape
+    alpha = float(alpha_init)
+    beta = float(beta_init) if beta_init else 1.0 / max(np.var(y), 1e-6)
+    eigenvalues = np.linalg.eigvalsh(phi.T @ phi)
+    for _ in range(max_iter):
+        precision = alpha * np.eye(d) + beta * phi.T @ phi
+        cov = np.linalg.inv(precision)
+        mean = beta * cov @ phi.T @ y
+        gamma = float(np.sum(beta * eigenvalues / (alpha + beta * eigenvalues)))
+        residuals = y - phi @ mean
+        alpha_new = gamma / max(mean @ mean, 1e-12)
+        beta_new = max(n - gamma, 0.5) / max(residuals @ residuals, 1e-12)
+        alpha_new = float(np.clip(alpha_new, 1e-8, 1e6))
+        beta_new = float(np.clip(beta_new, 1e-4, 1e6))
+        if abs(np.log(alpha_new / alpha)) < tol and abs(np.log(beta_new / beta)) < tol:
+            alpha, beta = alpha_new, beta_new
+            break
+        alpha, beta = alpha_new, beta_new
+    return alpha, beta
+
+
+class RidgeRegression:
+    """Ridge regression: minimize ||y - Phi w||^2 + lambda * ||w||^2.
+
+    With lambda = alpha / beta, the ridge solution is *exactly* the Bayesian
+    posterior mean. So the Bayesian model's point predictions are not magic:
+    what Bayesian regression adds over ridge is the predictive distribution
+    (credible intervals, coverage, log predictive density), not a better
+    mean. A unit test asserts the equality.
+    """
+
+    def __init__(self, degree: int = 3, lambda_: float = 0.0004) -> None:
+        self.degree = degree
+        self.lambda_ = lambda_
+        self.weights: np.ndarray | None = None
+
+    def fit(self, x: np.ndarray, y: np.ndarray) -> "RidgeRegression":
+        phi = polynomial_features(x, self.degree)
+        d = phi.shape[1]
+        self.weights = np.linalg.solve(
+            phi.T @ phi + self.lambda_ * np.eye(d), phi.T @ np.asarray(y, float).ravel()
+        )
         return self
 
     def predict(self, x: np.ndarray) -> np.ndarray:

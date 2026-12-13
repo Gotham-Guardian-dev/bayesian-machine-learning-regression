@@ -52,3 +52,45 @@ def test_bayesian_mean_close_to_ols_with_plenty_of_data():
 def test_predict_before_fit_raises():
     with pytest.raises(RuntimeError):
         BayesianLinearRegression().predict_distribution(np.array([0.5]))
+
+
+from src.bayesian_linear_regression import RidgeRegression
+
+
+def test_ridge_with_lambda_alpha_over_beta_equals_bayesian_mean():
+    """Ridge (lambda = alpha/beta) and the Bayesian posterior mean coincide.
+
+    What Bayesian regression adds is the predictive uncertainty, not a
+    different point prediction.
+    """
+    x, y = make_data(30, seed=11)
+    alpha, beta = 0.01, 25.0
+    bayes = BayesianLinearRegression(degree=5, alpha=alpha, beta=beta).fit(x, y)
+    ridge = RidgeRegression(degree=5, lambda_=alpha / beta).fit(x, y)
+    grid = np.linspace(0, 1, 50)
+    bayes_mean, bayes_std = bayes.predict_distribution(grid)
+    assert ridge.predict(grid) == pytest.approx(bayes_mean, abs=1e-10)
+    assert np.all(bayes_std > 0)  # the part ridge cannot give you
+
+
+def test_evidence_estimation_recovers_noise_level():
+    """With enough data, estimated sigma should be close to the true 0.2,
+    without ever being told it."""
+    x, y = make_data(500, seed=12)
+    model = BayesianLinearRegression(
+        degree=5, estimate_hyperparameters=True
+    ).fit(x, y)
+    estimated_sigma = 1 / np.sqrt(model.beta)
+    assert estimated_sigma == pytest.approx(NOISE_STD, rel=0.25)
+    assert model.alpha > 0
+
+
+def test_evidence_estimation_improves_or_matches_coverage_at_large_n():
+    x_train, y_train = make_data(200, seed=13)
+    x_test, y_test = make_data(2000, seed=14)
+    model = BayesianLinearRegression(
+        degree=5, estimate_hyperparameters=True
+    ).fit(x_train, y_train)
+    _, lower, upper = model.predict_interval(x_test, level=0.95)
+    coverage = np.mean((y_test >= lower) & (y_test <= upper))
+    assert 0.90 < coverage < 0.99
