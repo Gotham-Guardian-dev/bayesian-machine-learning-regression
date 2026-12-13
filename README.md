@@ -8,9 +8,15 @@ as more data arrives.
 This project implements, from first principles with NumPy and SciPy:
 
 - **Ordinary least squares** — the classical point-estimate baseline.
+- **Ridge regression** — included because ridge with λ = α/β gives exactly
+  the Bayesian posterior mean; what Bayesian regression adds is the
+  predictive uncertainty, not a different point prediction.
 - **Bayesian linear regression** with a Gaussian prior and Gaussian noise,
   where the posterior over weights and the predictive distribution are both
-  available in closed form.
+  available in closed form. The hyperparameters α (prior precision) and
+  β (noise precision) are **estimated from the data by evidence
+  maximization** (MacKay's fixed-point updates) rather than set to the
+  true noise level.
 
 ## The mathematics
 
@@ -34,8 +40,11 @@ Data: y = sin(2πx) + ε, ε ~ N(0, 0.2²), fitted with degree-5 polynomial
 features. Training size varies over n = 5, 10, 20, 50, 200 (averaged over 20
 draws each) and we measure on 2,000 held-out points:
 
-- RMSE of OLS vs the Bayesian predictive mean
-- **95% credible-interval coverage** — should be ≈ 0.95 if uncertainty is honest
+- Mean **and median** RMSE of OLS, ridge and the Bayesian predictive mean
+  (the mean alone is inflated by rare catastrophic OLS fits at small n)
+- Estimated σ vs the true 0.2, as a check on evidence maximization
+- **95% credible-interval coverage** — should be ≈ 0.95 if uncertainty is
+  honest — including a prior-sensitivity comparison (α = 0.01 vs 0.0001)
 - Mean interval width — how much uncertainty remains
 - Log predictive density — one number rewarding accuracy *and* calibrated uncertainty
 
@@ -57,7 +66,7 @@ and 30 functions sampled from the posterior at small n — a picture of what
 
 ## References
 
-- Bishop, C. M. (2006). *Pattern Recognition and Machine Learning*, §3.3.
+- Bishop, C. M. (2006). *Pattern Recognition and Machine Learning*, §3.3 (posterior/predictive) and §3.5 (evidence maximization).
 - Murphy, K. P. (2022). *Probabilistic Machine Learning: An Introduction*, ch. 11.
 
 ## Companion project
